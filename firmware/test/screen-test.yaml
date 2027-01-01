@@ -1,0 +1,56 @@
+# E-ink screen test for the titan power box. No Wi-Fi, no power-button pins: only the display.
+# ESP32-S3 + Adafruit eInk Breakout Friend as a hat (VIN on the first 3V3).
+esphome:
+  name: screen-test
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+# Breakout's SRAM chip shares the bus: keep it deselected (SRCS high).
+switch:
+  - platform: gpio
+    id: sram_off
+    pin: GPIO16
+    restore_mode: ALWAYS_ON
+    internal: true
+
+spi:
+  clk_pin: GPIO4
+  mosi_pin: GPIO6
+
+font:
+  - file: ../fonts/DejaVuSans-Bold.ttf
+    id: big
+    size: 34
+  - file: ../fonts/DejaVuSans-Bold.ttf
+    id: small
+    size: 16
+
+display:
+  - platform: waveshare_epaper
+    id: eink
+    model: 1.54inv2
+    cs_pin: GPIO7
+    dc_pin: GPIO15
+    reset_pin: GPIO17
+    busy_pin: GPIO18
+    rotation: 0
+    full_update_every: 10
+    update_interval: 30s
+    lambda: |-
+      static int n = 0;
+      n++;
+      it.rectangle(0, 0, 200, 200);
+      it.rectangle(4, 4, 192, 192);
+      it.print(100, 55, id(big), TextAlign::CENTER, "TITAN");
+      it.print(100, 95, id(small), TextAlign::CENTER, "screen test");
+      it.printf(100, 125, id(small), TextAlign::CENTER, "update %d", n);
+      it.filled_rectangle(12, 155, 80, 30);
+      it.circle(150, 170, 15);
+      it.print(12, 10, id(small), "TOP");

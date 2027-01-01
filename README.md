@@ -1,0 +1,118 @@
+# titan-power-button
+
+A small box that presses the power button of a home server (here "titan", an Unraid machine) when nobody is home. It is for a board with no IPMI: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
+
+- **Power:** short press, 6 s force off, or a full power cycle, from a local web page.
+- **Status:** an e-ink screen and an RGB LED show whether the server is on, alive and healthy, and whether the internet is up.
+- **USB (optional):** the box is also a USB keyboard for the server, and the server sends it a heartbeat over the same cable.
+- No cloud and no Home Assistant.
+
+![Screens](docs/screens.png)
+
+*Mock-ups of the screen with made-up values.*
+
+**Status:** the button and the power sensing work on the real server. The heartbeat, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft.
+
+## How it works
+
+```
+ web page ── Wi-Fi ── ESP32-S3 ── 3.5 mm TRS cable ── opto board (inside the server) ── front-panel header
+                         └────── USB, optional: keyboard + heartbeat ──────── server
+```
+
+Two PC817 optocouplers sit between the ESP32 and the server. One presses the button, in parallel with the case button. The other reads the power LED, in series with the case LED.
+
+| Button | Power sensing |
+|---|---|
+| ![](docs/circuit-button.png) | ![](docs/circuit-sense.png) |
+
+## Folders
+
+| Folder | Contents |
+|---|---|
+| `firmware/` | ESPHome config, screen logic (`titan_status.h`) and the USB keyboard + serial component |
+| `pcb/` | opto board v3: KiCad file, Gerbers, and the script that generates it |
+| `case/` | OpenSCAD: board mount, PCI slot cover with the jack, and a draft of the box |
+| `titan/` | heartbeat script for the Unraid server |
+| `docs/` | images, and the script that draws the screen mock-ups |
+
+## Parts
+
+- ESP32-S3 DevKitC-1 (N16R8, two USB-C ports)
+- Waveshare 1.54" black/white e-ink panel (200×200, SSD1681) and an Adafruit eInk Breakout Friend
+- 2× PC817C, 1× 330 Ω, 1× 10 kΩ, 2.54 mm pin headers
+- 2× 3.5 mm TRS panel jacks and a TRS cable
+- a USB supply that stays on when the server is off
+
+## Wiring
+
+**Box to opto board (wire both jacks the same way)**
+
+| Jack | Signal | ESP32 | PCB label |
+|---|---|---|---|
+| Tip | press | GPIO13 | IO4 |
+| Ring | sense | GPIO14 | IO5 |
+| Sleeve | GND | GND | GND |
+
+The PCB labels come from an older pin choice. The silkscreen also says `1k` for R1, but fit the 330 Ω there.
+
+**Screen**
+
+| Signal | SCK | MOSI | CS | DC | SRAM CS (held high) | RST | BUSY |
+|---|---|---|---|---|---|---|---|
+| GPIO | 4 | 6 | 7 | 15 | 16 | 17 | 18 |
+
+**Opto board to the motherboard:** `MB +` / `MB −` of `PWR SW` and `PWR LED` go to the front-panel header, and the case plugs go on `CASE`. The `PWR SW MB −` pin must be on the header's ground pin. The wrong way round, presses do nothing.
+
+**USB:** the ESP32's native port (often labelled `USB`) goes to the server. The other one (`COM`/`UART`) goes to the power supply. The USB cable ties the grounds together, so the optocouplers no longer isolate the two. If the box has its own supply, cut the 5 V wire in the cable to the server.
+
+## Firmware
+
+Made with ESPHome 2026.12.3.
+
+```bash
+cd firmware
+cp secrets.yaml.example secrets.yaml     # then fill it in
+uvx --from 'esphome==2026.12.3' esphome run titan-power-usb.yaml
+```
+
+- `titan-power-usb.yaml` is the full version. `titan-power.yaml` is the same without USB.
+- After the first flash, the native USB port is the keyboard, so update over Wi-Fi: add `--device <box_ip>`.
+- The internet check asks `www.cloudflare.com/cdn-cgi/trace` every 5 minutes, which also returns the public IP shown on the screen.
+- Use it only on a trusted network or through a VPN. The web page has a login, but it is plain HTTP.
+
+The screen logic runs on a PC too:
+
+```bash
+g++ -std=c++20 -Ifirmware firmware/test/titan_status_test.cpp -o /tmp/t && /tmp/t
+```
+
+**Screen states**
+
+| State | Meaning |
+|---|---|
+| OFF | the power LED is off |
+| ON | power is on, and no heartbeat has ever been set up |
+| STARTING | power is on, no heartbeat yet |
+| ONLINE | a heartbeat in the last 5 minutes |
+| NO RESPONSE | no heartbeat for 5 minutes (amber LED) |
+| USB UNPLUGGED | the heartbeat stopped and the USB link is gone |
+
+The box only reports. It never resets the server by itself.
+
+## Server
+
+`titan/heartbeat.sh` runs once a minute and sends the array status and the hottest drive of each pool. The pool names (`mutt`, `cache`) are specific to this server, so change them in the script and in `titan_status.h`.
+
+```bash
+bash heartbeat.sh -n     # print the line without sending it
+```
+
+Settings worth checking:
+
+- **BIOS:** turn off "Wait For 'F1' If Error", or the server may stop at boot without a keyboard.
+- **Unraid 7.4:** Settings → Power Options → Power Button. With `Ignore`, a stray short press does nothing while the server runs, and it still turns on a server that is off.
+
+## License
+
+MIT, see `LICENSE`. The font in `firmware/fonts/` is DejaVu Sans Bold, under its own free license (<https://dejavu-fonts.github.io/License.html>).

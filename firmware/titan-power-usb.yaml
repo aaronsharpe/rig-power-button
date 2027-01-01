@@ -1,0 +1,65 @@
+# What runs on the box: titan-power.yaml plus a USB keyboard and a USB heartbeat on the native USB port.
+# Same wiring; the USB cable is optional.
+# With this on, the native port is no longer a flash/log port: update over Wi-Fi,
+# or hold BOOT + tap RST. Logs move to the other USB-C port.
+# Heartbeat from the host, once a minute (array text, then hottest array / mutt / cache drive in C):
+#   echo 'hb|OK|25|24|31' > /dev/serial/by-id/usb-titan_box_*
+
+packages:
+  base: !include titan-power.yaml
+
+esphome:
+  build_path: build/titan-power-usb
+
+external_components:
+  - source: { type: local, path: components }
+    components: [usb_kvm]
+
+logger:
+  hardware_uart: UART0
+
+tinyusb:
+  usb_manufacturer_str: titan_box
+  usb_product_str: keyboard_heartbeat
+
+usb_cdc_acm:
+  rx_buffer_size: 512   # at least the endpoint buffer, or receiving breaks
+
+usb_kvm:
+  id: kvm
+
+text:
+  - platform: template
+    name: "Type on titan"      # sent as typed, US layout, no Enter
+    web_server: { sorting_group_id: g_keys, sorting_weight: 1 }
+    mode: text
+    max_length: 128
+    optimistic: true
+    set_action:
+      - lambda: id(kvm).type(x);
+
+button:
+  - { platform: template, name: "Key Enter", web_server: { sorting_group_id: g_keys, sorting_weight: 2 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ENTER);' ] }
+  - { platform: template, name: "Key Esc", web_server: { sorting_group_id: g_keys, sorting_weight: 3 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ESCAPE);' ] }
+  - { platform: template, name: "Key F1", web_server: { sorting_group_id: g_keys, sorting_weight: 4 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_F1);' ] }
+  - { platform: template, name: "Key Del", web_server: { sorting_group_id: g_keys, sorting_weight: 5 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_DELETE);' ] }
+  - { platform: template, name: "Key Up", web_server: { sorting_group_id: g_keys, sorting_weight: 6 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ARROW_UP);' ] }
+  - { platform: template, name: "Key Down", web_server: { sorting_group_id: g_keys, sorting_weight: 7 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ARROW_DOWN);' ] }
+
+binary_sensor:
+  - platform: template
+    name: "Heartbeat"          # a heartbeat line in the last 3 minutes
+    web_server: { sorting_group_id: g_titan, sorting_weight: 2 }
+    lambda: return id(kvm).alive(180000);
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          titan::status.usb_linked = id(kvm).linked();
+          std::string line;
+          while (id(kvm).take_line(line)) {
+            const auto now = id(clock_).now();
+            if (titan::status.heartbeat(line, millis(), now.is_valid() ? now.timestamp : 0))
+              id(hb_ever) = true;
+          }

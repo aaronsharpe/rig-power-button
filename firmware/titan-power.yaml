@@ -1,0 +1,453 @@
+# titan remote power button — ESP32 + 2x PC817 pass-through board
+# Design + wiring: ../README.md
+# Board: ESP32-S3 N16R8 with the Adafruit eInk Breakout Friend as a hat (VIN on the first 3V3).
+# Screen text and states: titan_status.h. Flash titan-power-usb.yaml, which builds on this file.
+
+substitutions:
+  name: titan-power
+  timezone: America/Los_Angeles
+  # Power board. Jack: tip = press, ring = sense, sleeve = GND
+  pwr_pin: GPIO13    # PCB "IO4" -> 330R -> PC817 #1 pin 1 (10k pull-down on the board)
+  sense_pin: GPIO14  # PCB "IO5" <- PC817 #2 pin 4 (internal pull-up; LOW = titan on)
+  # Onboard RGB LED (fiber to the front). 48 confirmed on this board.
+  led_pin: GPIO48
+
+esphome:
+  name: ${name}
+  friendly_name: titan power
+  includes:
+    - titan_status.h
+  on_boot:
+    priority: -100
+    then:
+      - delay: 1s        # let the sense input settle
+      - lambda: |-
+          titan::status.hb_ever = id(hb_ever);
+          titan::status.set_power(id(titan_on).state, millis(), 0);
+      - script.execute: show_led
+
+globals:
+  # Set by the first heartbeat ever, kept in flash. Until then the screen says plain ON/OFF.
+  - { id: hb_ever, type: bool, restore_value: true, initial_value: "false" }
+  - { id: drawn_urgent, type: std::string }
+  - { id: drawn_full, type: std::string }
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB   # N16R8
+  framework:
+    type: esp-idf
+    advanced:
+      use_full_certificate_bundle: true   # the short list misses some of Cloudflare's CAs
+
+logger:
+
+# No Home Assistant API on purpose (no HA, no cloud). Local web UI + REST only.
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret web_user
+    password: !secret web_password
+  sorting_groups:
+    - { id: g_power, name: "Power", sorting_weight: 1 }
+    - { id: g_force, name: "Force off and power cycle (frozen titan only)", sorting_weight: 2 }
+    - { id: g_keys, name: "Keyboard", sorting_weight: 3 }
+    - { id: g_titan, name: "Titan status", sorting_weight: 4 }
+    - { id: g_box, name: "Power box", sorting_weight: 5 }
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  manual_ip:
+    static_ip: !secret box_ip
+    gateway: !secret gateway
+    subnet: 255.255.255.0
+    dns1: 1.1.1.1      # outside DNS, so nothing here depends on titan
+    dns2: 8.8.8.8
+  ap:   # fallback hotspot if the Wi-Fi is down, to reflash/fix settings
+    ssid: titan-power-fallback
+    password: !secret ap_password
+
+captive_portal:
+
+time:
+  - platform: sntp
+    id: clock_
+    timezone: ${timezone}
+    servers: [time.cloudflare.com, pool.ntp.org]
+
+http_request:
+  timeout: 5s
+  watchdog_timeout: 15s
+  useragent: esphome
+
+# --- Circuit 1: the "finger" on titan's power button ---
+output:
+  - platform: gpio
+    id: pwr_opto
+    pin:
+      number: ${pwr_pin}
+      mode: OUTPUT   # held LOW at boot (also the 10k pull-down) -> no stray press
+
+script:
+  # One press at a time; a second request while one is running is ignored.
+  - id: press
+    mode: single
+    parameters:
+      duration_ms: int
+    then:
+      - logger.log:
+          format: "Pressing titan power for %d ms"
+          args: [duration_ms]
+      - light.turn_on: { id: status_led, brightness: 60%, red: 100%, green: 60%, blue: 0%, effect: press }
+      - output.turn_on: pwr_opto
+      - delay: !lambda "return duration_ms;"
+      - output.turn_off: pwr_opto
+      - script.execute: show_led
+
+  # LED: dim green = titan on, dim red = off, amber = no response, blinking amber = press being sent.
+  - id: show_led
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: return titan::status.state(millis()) == titan::State::NO_RESPONSE;
+          then:
+            - light.turn_on: { id: status_led, brightness: 25%, red: 100%, green: 60%, blue: 0%, effect: none }
+          else:
+            - if:
+                condition:
+                  binary_sensor.is_on: titan_on
+                then:
+                  - light.turn_on: { id: status_led, brightness: 25%, red: 0%, green: 100%, blue: 0%, effect: none }
+                else:
+                  - light.turn_on: { id: status_led, brightness: 25%, red: 100%, green: 0%, blue: 0%, effect: none }
+
+  # A screen refresh blocks the ESP32 for a moment, which would stretch a button press.
+  # So never refresh while a press is running.
+  - id: refresh_screen
+    mode: restart
+    then:
+      - wait_until:
+          not:
+            script.is_running: press
+      - lambda: |-
+          id(drawn_urgent) = titan::status.urgent_key(millis());
+          id(drawn_full) = titan::status.full_key(millis(), id(clock_).now().timestamp);
+      - component.update: eink
+
+  # Internet check + public IP in one request. It blocks the ESP32 like a screen refresh, so not during a press.
+  - id: check_net
+    mode: single
+    then:
+      - wait_until:
+          not:
+            script.is_running: press
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - http_request.get:
+                url: https://www.cloudflare.com/cdn-cgi/trace
+                capture_response: true
+                on_response:
+                  - lambda: |-
+                      std::string ip;
+                      const auto at = body.find("\nip=");
+                      if (at != std::string::npos)
+                        ip = body.substr(at + 4, body.find('\n', at + 4) - at - 4);
+                      const bool ok = response->status_code == 200 && !ip.empty();
+                      const auto now = id(clock_).now();
+                      titan::status.net_result(ok, ip, now.is_valid() ? now.timestamp : 0);
+                on_error:
+                  - lambda: |-
+                      const auto now = id(clock_).now();
+                      titan::status.net_result(false, "", now.is_valid() ? now.timestamp : 0);
+
+  # Frozen-titan recovery: force off, wait for the LED to go dark, pause, power on.
+  - id: power_cycle
+    mode: single
+    then:
+      - script.execute: { id: press, duration_ms: 6000 }
+      - script.wait: press
+      - wait_until:
+          condition:
+            binary_sensor.is_off: titan_on
+          timeout: 10s
+      - delay: 10s
+      - script.execute: { id: press, duration_ms: 500 }
+
+button:
+  - platform: template
+    id: btn_power
+    name: "Power"           # 0.5 s: power on, or clean Unraid shutdown if running
+    web_server: { sorting_group_id: g_power, sorting_weight: 1 }
+    icon: mdi:power
+    on_press:
+      - script.execute: { id: press, duration_ms: 500 }
+
+  - platform: template
+    id: btn_force_off
+    name: "Force off"       # 6 s hold: hard off (frozen titan)
+    web_server: { sorting_group_id: g_force, sorting_weight: 1 }
+    icon: mdi:power-off
+    on_press:
+      - script.execute: { id: press, duration_ms: 6000 }
+
+  - platform: template
+    id: btn_power_cycle
+    name: "Power cycle"     # force off -> wait -> power on
+    web_server: { sorting_group_id: g_force, sorting_weight: 2 }
+    icon: mdi:restart-alert
+    on_press:
+      - script.execute: power_cycle
+
+  - platform: restart
+    name: "Restart ESP32"   # restarts the ESP32 only, not titan
+    web_server: { sorting_group_id: g_box, sorting_weight: 7 }
+
+# --- Circuit 2: is titan on? (power LED, series with the case LED) ---
+binary_sensor:
+  - platform: gpio
+    id: titan_on
+    name: "titan power LED"
+    web_server: { sorting_group_id: g_power, sorting_weight: 2 }
+    device_class: power
+    pin:
+      number: ${sense_pin}
+      mode:
+        input: true
+        pullup: true
+      inverted: true        # opto conducts (LOW) when titan is on
+    filters:
+      - delayed_on_off: 200ms
+    on_state:
+      then:
+        - lambda: |-
+            const auto now = id(clock_).now();
+            titan::status.set_power(x, millis(), now.is_valid() ? now.timestamp : 0);
+        - if:
+            condition:
+              not:
+                script.is_running: press
+            then:
+              - script.execute: show_led
+
+# --- When to redraw: a real change within 5 s, everything else (clock, temps, %) every 10 min ---
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          auto &s = titan::status;
+          s.wifi = wifi::global_wifi_component->is_connected();
+          s.box_ip = s.wifi && id(ip).has_state() ? id(ip).state : "";
+          // After a restart, wait for the first internet check so the screen isn't drawn several times.
+          if (id(drawn_full).empty() && s.net == titan::Net::UNKNOWN && millis() < 25000)
+            return;
+          if (s.urgent_key(millis()) != id(drawn_urgent) && !id(refresh_screen).is_running())
+            id(refresh_screen).execute();
+          // The LED follows the state too (no response has no event of its own).
+          static auto last = titan::State::OFF;
+          const auto state = s.state(millis());
+          if (state != last && !id(press).is_running() && !id(led_test).state) {
+            last = state;
+            id(show_led).execute();
+          }
+  - interval: 10min
+    then:
+      - lambda: |-
+          if (!id(drawn_full).empty() &&
+              titan::status.full_key(millis(), id(clock_).now().timestamp) != id(drawn_full))
+            id(refresh_screen).execute();
+  - interval: 5min
+    startup_delay: 8s
+    then:
+      - script.execute: check_net
+  - interval: 30s       # one failed check: try again soon before calling it down
+    then:
+      - if:
+          condition:
+            lambda: return titan::status.net_recheck();
+          then:
+            - script.execute: check_net
+
+# --- Onboard RGB LED ---
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    internal: true
+    pin: ${led_pin}
+    num_leds: 1
+    chipset: ws2812
+    channel_colors: GRB
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+    effects:
+      - strobe:
+          name: press
+          colors:
+            - { state: true, brightness: 60%, red: 100%, green: 60%, blue: 0%, duration: 125ms }
+            - { state: false, duration: 125ms }
+      - strobe:
+          name: test   # red, green, amber, blue: dim (25%), then full
+          colors:
+            - { state: true, brightness: 25%, red: 100%, green: 0%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 25%, red: 0%, green: 100%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 25%, red: 100%, green: 60%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 25%, red: 0%, green: 0%, blue: 100%, duration: 1s }
+            - { state: true, brightness: 100%, red: 100%, green: 0%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 100%, red: 0%, green: 100%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 100%, red: 100%, green: 60%, blue: 0%, duration: 1s }
+            - { state: true, brightness: 100%, red: 0%, green: 0%, blue: 100%, duration: 1s }
+
+# --- E-ink screen (1.54" 200x200, SSD1681) ---
+switch:
+  # Web page toggle: cycle the LED colors to check the fiber.
+  - platform: template
+    id: led_test
+    name: "LED test"
+    web_server: { sorting_group_id: g_box, sorting_weight: 6 }
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - light.turn_on: { id: status_led, effect: test }
+    turn_off_action:
+      - script.execute: show_led
+
+  # The breakout's SRAM chip shares the bus: keep it deselected (SRCS high).
+  - platform: gpio
+    id: sram_off
+    pin: GPIO16
+    restore_mode: ALWAYS_ON
+    internal: true
+
+spi:
+  clk_pin: GPIO4
+  mosi_pin: GPIO6
+
+font:
+  - { file: fonts/DejaVuSans-Bold.ttf, id: big_font, size: 32 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: mid_font, size: 22 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font, size: 15 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: head_font, size: 14 }
+  - file: fonts/DejaVuSans-Bold.ttf
+    id: small_font
+    size: 13
+    glyphs: "°ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .:-%/"
+
+display:
+  - platform: waveshare_epaper   # deprecated, removal 2027.5.0; replacement is epaper_spi
+    id: eink
+    model: 1.54inv2
+    cs_pin: GPIO7
+    dc_pin: GPIO15
+    reset_pin: GPIO17
+    busy_pin: GPIO18
+    full_update_every: 1         # partial updates can leave the old text behind
+    update_interval: never       # refresh_screen does it
+    lambda: |-
+      const uint32_t ms = millis();
+      const time_t now = id(clock_).now().timestamp;
+      auto &s = titan::status;
+      auto width = [&](const std::string &t, font::Font *f) {
+        int x, y, w, h;
+        it.get_text_bounds(0, 0, t.c_str(), f, TextAlign::TOP_LEFT, &x, &y, &w, &h);
+        return w;
+      };
+      auto head = [&](int y, const char *t) {
+        it.filled_rectangle(0, y, 200, 18, COLOR_ON);
+        it.print(100, y + 9, id(head_font), COLOR_OFF, TextAlign::CENTER, t);
+      };
+      auto row = [&](int y, const titan::Row &r) {
+        if (r.alert)
+          it.filled_rectangle(0, y - 9, 200, 18, COLOR_ON);
+        const Color c = r.alert ? COLOR_OFF : COLOR_ON;
+        if (r.right.empty()) {
+          it.print(100, y, id(row_font), c, TextAlign::CENTER, r.left.c_str());
+          return;
+        }
+        const int left = width(r.left, id(row_font));
+        auto *f = left + width(r.right, id(row_font)) > 186 ? id(small_font) : id(row_font);
+        it.print(3, y + 5, id(row_font), c, TextAlign::BASELINE_LEFT, r.left.c_str());
+        it.print(197, y + 5, f, c, TextAlign::BASELINE_RIGHT, r.right.c_str());
+      };
+
+      head(0, "TITAN");
+      const auto state = s.state(ms);
+      const char *name = titan::Status::name(state);
+      const bool alert = state == titan::State::NO_RESPONSE;
+      if (alert)
+        it.filled_rectangle(4, 21, 192, 39, COLOR_ON);
+      if (state == titan::State::USB_UNPLUGGED) {
+        it.print(100, 31, id(mid_font), TextAlign::CENTER, "USB");
+        it.print(100, 51, id(mid_font), TextAlign::CENTER, "UNPLUGGED");
+      } else {
+        it.print(100, 40, alert ? id(mid_font) : id(big_font), alert ? COLOR_OFF : COLOR_ON, TextAlign::CENTER, name);
+      }
+      int y = 72;
+      for (const auto &r : s.titan_rows(ms, now)) {
+        row(y, r);
+        y += 19;
+      }
+      const auto temps = s.temps(ms);
+      if (!temps.empty()) {
+        int w[3], total = 0;
+        for (int i = 0; i < 3; i++)
+          total += w[i] = width(temps[i], id(small_font));
+        const int gap = (194 - total) / 2;
+        int x = 3;
+        for (int i = 0; i < 3; i++) {
+          it.print(x, y + 5, id(small_font), TextAlign::BASELINE_LEFT, temps[i].c_str());
+          x += w[i] + gap;
+        }
+      }
+      head(122, "POWER BOX");
+      y = 151;
+      for (const auto &r : s.box_rows(now)) {
+        row(y, r);
+        y += 19;
+      }
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      id: ip
+      name: "IP address"
+      web_server: { sorting_group_id: g_box, sorting_weight: 3 }
+  - platform: template
+    name: "titan state"
+    web_server: { sorting_group_id: g_titan, sorting_weight: 1 }
+    update_interval: 5s
+    lambda: return std::string(titan::Status::name(titan::status.state(millis())));
+  - platform: template
+    name: "Array"
+    web_server: { sorting_group_id: g_titan, sorting_weight: 3 }
+    update_interval: 5s
+    lambda: return titan::status.array(millis());
+  - platform: template
+    name: "Internet"
+    web_server: { sorting_group_id: g_box, sorting_weight: 1 }
+    update_interval: 5s
+    lambda: |-
+      const auto n = titan::status.net;
+      return std::string(n == titan::Net::OK ? "OK" : n == titan::Net::DOWN ? "DOWN" : "checking");
+  - platform: template
+    name: "Public IP"
+    web_server: { sorting_group_id: g_box, sorting_weight: 2 }
+    update_interval: 5s
+    lambda: return titan::status.public_ip;
+
+# --- Health of the ESP32 itself ---
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    web_server: { sorting_group_id: g_box, sorting_weight: 4 }
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+    web_server: { sorting_group_id: g_box, sorting_weight: 5 }
