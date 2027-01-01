@@ -2,7 +2,7 @@
 
 A small box for power cycling a rig when nobody is there: a home server, a workstation, any PC with a front-panel power header. It is for boards with no IPMI: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
 
-- **Power:** short press, 6 s force off, or a full power cycle, from a local web page.
+- **Power:** a short press or a 6 s force off, from a local web page. Both stay locked until you turn on an unlock switch, which lasts 30 s or one press.
 - **Status:** an e-ink screen and an RGB LED show whether the server is on, alive and healthy, and whether the internet is up.
 - **USB (optional):** the box is also a USB keyboard for the server, and the server sends it a heartbeat over the same cable.
 - No cloud and no Home Assistant.
@@ -11,7 +11,7 @@ A small box for power cycling a rig when nobody is there: a home server, a works
 
 *Mock-ups of the screen with made-up values.*
 
-**Status:** the button, the power sensing and the heartbeat work on a real server (Unraid). The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft: `case/console_case.scad`, for a 2.9" screen ([picture](docs/console-case-draft.png), [screen layout](docs/screens-2.9in.png)). It replaces the older `jetkvm_style_case.scad`.
+**Status:** the button, the power sensing and the heartbeat work on a real server (Unraid). The boot stages, force off and BIOS typing are not tested on it yet. The box's own case is an unfinished draft: `case/console_case.scad`, for a 2.9" screen ([picture](docs/console-case-draft.png), [screen layout](docs/screens-2.9in.png)). It replaces the older `jetkvm_style_case.scad`.
 
 ## How it works
 

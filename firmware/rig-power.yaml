@@ -52,10 +52,9 @@ web_server:
     password: !secret web_password
   sorting_groups:
     - { id: g_power, name: "Power", sorting_weight: 1 }
-    - { id: g_force, name: "Force off and power cycle (frozen ${rig} only)", sorting_weight: 2 }
-    - { id: g_keys, name: "Keyboard", sorting_weight: 3 }
-    - { id: g_rig, name: "${rig} status", sorting_weight: 4 }
-    - { id: g_box, name: "Power box", sorting_weight: 5 }
+    - { id: g_keys, name: "Keyboard", sorting_weight: 2 }
+    - { id: g_rig, name: "${rig} status", sorting_weight: 3 }
+    - { id: g_box, name: "Power box", sorting_weight: 4 }
 
 ota:
   - platform: esphome
@@ -167,43 +166,43 @@ script:
                 on_error:
                   - lambda: rig::status.net_result(false, "");
 
-  # Frozen-rig recovery: force off, wait for the LED to go dark, pause, power on.
-  - id: power_cycle
-    mode: single
+  # Locks Power and Force off again 30 s after Unlock was turned on.
+  - id: relock
+    mode: restart
     then:
-      - script.execute: { id: press, duration_ms: 6000 }
-      - script.wait: press
-      - wait_until:
-          condition:
-            binary_sensor.is_off: rig_on
-          timeout: 10s
-      - delay: 10s
-      - script.execute: { id: press, duration_ms: 500 }
+      - delay: 30s
+      - switch.turn_off: unlock
 
 button:
   - platform: template
     id: btn_power
-    name: "Power"           # 0.5 s: power on, or clean Unraid shutdown if running
-    web_server: { sorting_group_id: g_power, sorting_weight: 1 }
+    name: "Power"           # 0.5 s: power on, or whatever the OS does with a short press
+    web_server: { sorting_group_id: g_power, sorting_weight: 2 }
     icon: mdi:power
     on_press:
-      - script.execute: { id: press, duration_ms: 500 }
+      - if:
+          condition:
+            switch.is_on: unlock
+          then:
+            - switch.turn_off: unlock     # one press per unlock
+            - script.execute: { id: press, duration_ms: 500 }
+          else:
+            - logger.log: { level: WARN, format: "Power: locked, nothing pressed" }
 
   - platform: template
     id: btn_force_off
     name: "Force off"       # 6 s hold: hard off (frozen rig)
-    web_server: { sorting_group_id: g_force, sorting_weight: 1 }
+    web_server: { sorting_group_id: g_power, sorting_weight: 3 }
     icon: mdi:power-off
     on_press:
-      - script.execute: { id: press, duration_ms: 6000 }
-
-  - platform: template
-    id: btn_power_cycle
-    name: "Power cycle"     # force off -> wait -> power on
-    web_server: { sorting_group_id: g_force, sorting_weight: 2 }
-    icon: mdi:restart-alert
-    on_press:
-      - script.execute: power_cycle
+      - if:
+          condition:
+            switch.is_on: unlock
+          then:
+            - switch.turn_off: unlock     # one press per unlock
+            - script.execute: { id: press, duration_ms: 6000 }
+          else:
+            - logger.log: { level: WARN, format: "Force off: locked, nothing pressed" }
 
   - platform: restart
     name: "Restart ESP32"   # restarts the ESP32 only, not the rig
@@ -214,7 +213,7 @@ binary_sensor:
   - platform: gpio
     id: rig_on
     name: "${rig} power LED"
-    web_server: { sorting_group_id: g_power, sorting_weight: 2 }
+    web_server: { sorting_group_id: g_power, sorting_weight: 4 }
     device_class: power
     pin:
       number: ${sense_pin}
@@ -305,6 +304,18 @@ light:
 
 # --- E-ink screen (1.54" 200x200, SSD1681) ---
 switch:
+  # Power and Force off only work while this is on. Always off after a restart.
+  - platform: template
+    id: unlock
+    name: "Unlock power buttons (30 s)"
+    web_server: { sorting_group_id: g_power, sorting_weight: 1 }
+    icon: mdi:lock-open-variant
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: relock
+    on_turn_off:
+      - script.stop: relock
   # Web page toggle: cycle the LED colors to check the fiber.
   - platform: template
     id: led_test
