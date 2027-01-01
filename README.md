@@ -87,6 +87,7 @@ uvx --from 'esphome==2026.12.3' esphome run rig-power-usb.yaml
     base: !include rig-power-usb.yaml
   ```
 - After the first flash, the native USB port is the keyboard, so update over Wi-Fi: add `--device <box_ip>`.
+- The web page also shows the live screen image (`/screen.bmp`, behind the same login). `components/screen_web/` serves it and `web_page.js` places it on the page.
 - The internet check asks `www.cloudflare.com/cdn-cgi/trace` every 5 minutes, which also returns the public IP shown on the screen.
 - Use it only on a trusted network or through a VPN. The web page has a login, but it is plain HTTP.
 

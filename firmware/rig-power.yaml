@@ -43,10 +43,15 @@ esp32:
 
 logger:
 
+external_components:
+  - source: { type: local, path: components }
+    components: [screen_web]
+
 # No Home Assistant API on purpose (no HA, no cloud). Local web UI + REST only.
 web_server:
   port: 80
   version: 3
+  js_include: web_page.js   # adds the screen picture, makes the log scroll
   auth:
     username: !secret web_user
     password: !secret web_password
@@ -431,6 +436,12 @@ display:
         row(y, r);
         y += 23;
       }
+      id(screen_web_).capture();
+
+# The same picture on the web page: /screen.bmp
+screen_web:
+  id: screen_web_
+  display_id: eink
 
 text_sensor:
   - platform: wifi_info
