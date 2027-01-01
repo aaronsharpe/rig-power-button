@@ -11,7 +11,7 @@ A small box that presses the power button of a home server (here "titan", an Unr
 
 *Mock-ups of the screen with made-up values.*
 
-**Status:** the button, the power sensing and the heartbeat work on the real server. The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft.
+**Status:** the button, the power sensing and the heartbeat work on the real server. The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft: `case/console_case.scad`, for a 2.9" screen ([picture](docs/console-case-draft.png), [screen layout](docs/screens-2.9in.png)). It replaces the older `titan_power_case.scad`.
 
 ## How it works
 
