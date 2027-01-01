@@ -26,6 +26,12 @@ Two PC817 optocouplers sit between the ESP32 and the server. One presses the but
 |---|---|
 | ![](docs/circuit-button.png) | ![](docs/circuit-sense.png) |
 
+| The opto board | Installed behind the motherboard tray |
+|---|---|
+| <img src="docs/photo-board.jpg" height="320"> | <img src="docs/photo-installed.jpg" height="320"> |
+
+The board in the photos has an older label. The design is the same.
+
 ## Folders
 
 | Folder | Contents |
