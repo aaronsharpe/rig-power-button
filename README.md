@@ -1,6 +1,6 @@
-# rig-power-button
+# esp32-bmc
 
-A small box for power cycling a rig when nobody is there: a home server, a workstation, any PC with a front-panel power header. It is for boards with no IPMI: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
+A small add-on BMC (the remote-management chip on server boards) for any PC with a front-panel power header: power button, status screen and USB keyboard, from a web page. It has no video and does not speak IPMI. It is for boards that have neither: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
 
 - **Power:** a short press or a 6 s force off, from a local web page. Both stay locked until you turn on an unlock switch, which lasts 30 s or one press.
 - **Status:** an e-ink screen and an RGB LED show whether the server is on, alive and healthy, and whether the internet is up.
