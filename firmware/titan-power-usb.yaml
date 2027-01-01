@@ -3,6 +3,7 @@
 # With this on, the native port is no longer a flash/log port: update over Wi-Fi,
 # or hold BOOT + tap RST. Logs move to the other USB-C port.
 # Heartbeat from the host, once a minute (array text, then hottest array / mutt / cache drive in C):
+# At the start of a clean stop: bye|shutdown or bye|reboot
 #   echo 'hb|OK|25|24|31' > /dev/serial/by-id/usb-titan_box_*
 
 packages:
@@ -10,6 +11,8 @@ packages:
 
 esphome:
   build_path: build/titan-power-usb
+  includes:
+    - usb_log.h
 
 external_components:
   - source: { type: local, path: components }
@@ -46,6 +49,13 @@ button:
   - { platform: template, name: "Key Up", web_server: { sorting_group_id: g_keys, sorting_weight: 6 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ARROW_UP);' ] }
   - { platform: template, name: "Key Down", web_server: { sorting_group_id: g_keys, sorting_weight: 7 }, on_press: [ lambda: 'id(kvm).tap(HID_KEY_ARROW_DOWN);' ] }
 
+text_sensor:
+  - platform: template
+    name: "USB events"         # the last ones, to see what a boot looks like from here
+    web_server: { sorting_group_id: g_box, sorting_weight: 8 }
+    update_interval: 2s
+    lambda: return usb_log::text();
+
 binary_sensor:
   - platform: template
     name: "Heartbeat"          # a heartbeat line in the last 3 minutes
@@ -53,13 +63,30 @@ binary_sensor:
     lambda: return id(kvm).alive(180000);
 
 interval:
-  - interval: 1s
+  - interval: 500ms
     then:
       - lambda: |-
-          titan::status.usb_linked = id(kvm).linked();
+          auto &s = titan::status;
+          const auto clock = id(clock_).now();
+          const time_t now = clock.is_valid() ? clock.timestamp : 0;
+          s.usb_linked = id(kvm).linked();
+          usb_kvm::UsbEvent event;
+          while (id(kvm).take_event(event)) {
+            const char *name = usb_kvm::usb_event_name(event);
+            ESP_LOGI("usb", "%s", name);
+            usb_log::add(name, now, millis());
+            if (event == usb_kvm::UsbEvent::RESET)
+              s.usb_event(titan::Usb::RESET, millis(), now);
+            else if (event == usb_kvm::UsbEvent::MOUNTED)
+              s.usb_event(titan::Usb::MOUNTED, millis(), now);
+            else if (event == usb_kvm::UsbEvent::SERIAL_SET_UP)
+              s.usb_event(titan::Usb::SERIAL_SET_UP, millis(), now);
+          }
+          s.tick(millis());
           std::string line;
           while (id(kvm).take_line(line)) {
-            const auto now = id(clock_).now();
-            if (titan::status.heartbeat(line, millis(), now.is_valid() ? now.timestamp : 0))
+            if (s.bye(line, millis(), now))
+              usb_log::add(line.c_str(), now, millis());
+            else if (s.heartbeat(line, millis(), now))
               id(hb_ever) = true;
           }

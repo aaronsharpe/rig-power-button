@@ -1,5 +1,7 @@
 #pragma once
 #include <deque>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <string>
 #include "esphome/core/component.h"
 #include "esphome/components/uart/uart.h"
@@ -19,8 +21,16 @@ inline constexpr uint8_t CONFIGURATION_DESCRIPTOR[] = {
     TUD_CDC_DESCRIPTOR(1, 0, 0x82, 8, 0x03, 0x83, 64),
 };
 
+/// What the USB host did, in order. A host's operating system sets up the serial port; a BIOS normally doesn't.
+enum class UsbEvent : uint8_t {
+  RESET, UNPLUGGED, SUSPEND, RESUME, MOUNTED, UNMOUNTED, BOOT_PROTOCOL, REPORT_PROTOCOL, SET_IDLE, SERIAL_SET_UP
+};
+const char *usb_event_name(UsbEvent e);
+
 class UsbKvm final : public Component, public uart::UARTDevice {
  public:
+  UsbKvm();
+  void setup() override;
   void loop() override;
   void dump_config() override;
 
@@ -30,7 +40,9 @@ class UsbKvm final : public Component, public uart::UARTDevice {
   void type(const std::string &text);
   /// True if a heartbeat line arrived within the last timeout_ms.
   bool alive(uint32_t timeout_ms) const;
-  /// Next received heartbeat line, oldest first. False if there is none.
+  /// Next USB event, oldest first. False if there is none.
+  bool take_event(UsbEvent &event);
+  /// Next received "hb" or "bye" line, oldest first. False if there is none.
   bool take_line(std::string &line);
   /// True while a USB host has the device set up and the bus is active.
   bool linked() const { return tud_mounted() && !tud_suspended(); }
@@ -42,6 +54,9 @@ class UsbKvm final : public Component, public uart::UARTDevice {
   };
   void read_serial_();
   void send_keys_();
+  void read_events_();
+  std::deque<UsbEvent> events_;
+  bool mounted_{false};
   std::deque<Stroke> queue_;
   bool key_down_{false};
   uint32_t last_sent_{0};

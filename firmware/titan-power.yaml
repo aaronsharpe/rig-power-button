@@ -380,14 +380,19 @@ display:
       it.print(100, 11, id(row_font), COLOR_OFF, TextAlign::CENTER, "TITAN");
 
       const auto state = s.state(ms);
-      if (state == titan::State::NO_RESPONSE) {
+      const std::string name = titan::Status::name(state);
+      const bool alert = state == titan::State::NO_RESPONSE;
+      const Color ink = alert ? COLOR_OFF : COLOR_ON;
+      if (alert)
         it.filled_rectangle(0, 25, 200, 37, COLOR_ON);
-        it.print(100, 43, id(alert_font), COLOR_OFF, TextAlign::CENTER, titan::Status::name(state));
-      } else if (state == titan::State::USB_UNPLUGGED) {
-        it.print(100, 33, id(row_font), TextAlign::CENTER, "USB");
-        it.print(100, 53, id(row_font), TextAlign::CENTER, "UNPLUGGED");
+      const auto space = name.find(' ');
+      if (width(name, id(big_font)) <= 196) {
+        it.print(100, 43, id(big_font), ink, TextAlign::CENTER, name.c_str());
+      } else if (width(name, id(alert_font)) <= 196 || space == std::string::npos) {
+        it.print(100, 43, id(alert_font), ink, TextAlign::CENTER, name.c_str());
       } else {
-        it.print(100, 43, id(big_font), TextAlign::CENTER, titan::Status::name(state));
+        it.print(100, 33, id(row_font), ink, TextAlign::CENTER, name.substr(0, space).c_str());
+        it.print(100, 53, id(row_font), ink, TextAlign::CENTER, name.substr(space + 1).c_str());
       }
 
       int y = 82;

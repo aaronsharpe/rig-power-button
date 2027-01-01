@@ -11,7 +11,7 @@ A small box that presses the power button of a home server (here "titan", an Unr
 
 *Mock-ups of the screen with made-up values.*
 
-**Status:** the button, the power sensing and the heartbeat work on the real server. Force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft.
+**Status:** the button, the power sensing and the heartbeat work on the real server. The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft.
 
 ## How it works
 
@@ -33,7 +33,7 @@ Two PC817 optocouplers sit between the ESP32 and the server. One presses the but
 | `firmware/` | ESPHome config, screen logic (`titan_status.h`) and the USB keyboard + serial component |
 | `pcb/` | opto board v3: KiCad file, Gerbers, and the script that generates it |
 | `case/` | OpenSCAD: board mount, PCI slot cover with the jack, and a draft of the box |
-| `titan/` | heartbeat script for the Unraid server |
+| `titan/` | heartbeat and clean-stop scripts for the Unraid server |
 | `docs/` | images, and the script that draws the screen mock-ups |
 
 ## Parts
@@ -93,10 +93,15 @@ g++ -std=c++20 -Ifirmware firmware/test/titan_status_test.cpp -o /tmp/t && /tmp/
 |---|---|
 | OFF | the power LED is off |
 | ON | power is on, and no heartbeat has ever been set up |
-| STARTING | power is on, no heartbeat yet |
+| STARTING | power is on, nothing heard yet |
+| BIOS | something set up the USB keyboard, but not the serial port |
+| BOOTING | the USB serial port was set up too, so an operating system is running |
 | ONLINE | a heartbeat in the last 5 minutes |
-| NO RESPONSE | no heartbeat for 5 minutes (amber LED) |
+| SHUTTING DOWN, REBOOTING | the server announced a clean stop |
+| NO RESPONSE | no heartbeat, or no boot progress, for 5 minutes (amber LED). It says where a boot got stuck |
 | USB UNPLUGGED | the heartbeat stopped and the USB link is gone |
+
+OFF also says whether a clean shutdown was announced. "USB events" on the web page lists what the box saw on the USB link, with times.
 
 The box only reports. It never resets the server by itself.
 
@@ -107,6 +112,8 @@ The box only reports. It never resets the server by itself.
 ```bash
 bash heartbeat.sh -n     # print the line without sending it
 ```
+
+`titan/stop.sh` announces a clean stop. Install it as `/boot/config/stop`, which Unraid runs at the start of every shutdown or reboot. If you already have that file, add to it instead.
 
 Settings worth checking:
 

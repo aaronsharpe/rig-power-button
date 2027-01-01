@@ -1,6 +1,9 @@
 #pragma once
 // What the e-ink screen says about titan and the network. Plain C++ (no ESPHome), so it can be tested on a PC.
-// Heartbeat line from titan, once a minute:  hb|<array text>|<array C>|<mutt C>|<ssd C>   ("-" = unknown)
+// Lines from titan:
+//   hb|<array text>|<array C>|<mutt C>|<ssd C>   once a minute ("-" = unknown)
+//   bye|shutdown   or   bye|reboot               at the start of a clean stop
+// Boot stages come from the USB link: a BIOS sets up the keyboard, and only an operating system sets up the serial port.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -10,7 +13,10 @@
 
 namespace titan {
 
-enum class State { OFF, ON, STARTING, ONLINE, NO_RESPONSE, USB_UNPLUGGED };
+enum class State {
+  OFF, ON, STARTING, BIOS, BOOTING, ONLINE, SHUTTING_DOWN, REBOOTING, NO_RESPONSE, USB_UNPLUGGED
+};
+enum class Usb { RESET, MOUNTED, SERIAL_SET_UP };
 enum class Net { UNKNOWN, OK, DOWN };
 
 struct Row {
@@ -19,6 +25,8 @@ struct Row {
 };
 
 static constexpr uint32_t TIMEOUT_MS = 5 * 60 * 1000;
+static constexpr uint32_t REPLUG_MS = 5000;       // a running OS sets up the serial port this soon after a USB reset
+static constexpr uint32_t REPLUG_HB_MS = 90000;   // ... and its last heartbeat is no older than this
 
 class Status {
  public:
@@ -32,17 +40,65 @@ class Status {
   void set_power(bool on, uint32_t ms, time_t t) {
     if (this->power_known_ && on == this->power_)
       return;
-    const time_t when = this->power_known_ ? t : 0;  // first reading: we don't know since when
+    const bool first = !this->power_known_;  // the box just started: we don't know since when
+    this->was_up_ = !on && !first && (this->hb_session_ || this->stage_ != Stage::NONE);
+    this->clean_stop_ = !on && this->bye_;
     this->power_known_ = true;
     this->power_ = on;
-    this->since_ = when;
-    this->on_ms_ = ms;
-    this->hb_session_ = false;
+    this->new_boot_(ms, first ? 0 : t, Stage::NONE);
+    this->boot_seen_ = !first;
+    this->restarted_ = false;
+  }
+
+  void usb_event(Usb e, uint32_t ms, time_t t) {
+    if (!this->power_)
+      return;
+    if (e == Usb::RESET) {
+      this->reset_pending_ = true;
+      this->mounted_ = false;
+      this->reset_ms_ = ms;
+      this->reset_time_ = t;
+    } else if (e == Usb::MOUNTED) {
+      this->mounted_ = true;
+      if (!this->hb_session_)
+        this->reach_(Stage::BIOS, ms);
+    } else {
+      const bool was_pending = this->reset_pending_;
+      this->reset_pending_ = false;
+      if (this->bye_ || (was_pending && this->hb_session_ && ms - this->hb_ms_ > REPLUG_HB_MS))
+        this->restart_(this->reset_ms_, this->reset_time_);
+      if (!this->hb_session_)
+        this->reach_(Stage::OS, ms);
+    }
+  }
+
+  // Call about once a second: a USB reset that the OS doesn't follow up on is a reboot, not a replugged cable.
+  void tick(uint32_t ms) {
+    if (!this->reset_pending_ || !this->mounted_ || ms - this->reset_ms_ < REPLUG_MS)
+      return;
+    this->reset_pending_ = false;
+    if (this->hb_session_ || this->bye_) {
+      this->restart_(this->reset_ms_, this->reset_time_);
+      this->reach_(Stage::BIOS, ms);
+    }
+  }
+
+  bool bye(const std::string &line, uint32_t ms, time_t t) {
+    if (line != "bye" && line.rfind("bye|", 0) != 0)
+      return false;
+    this->bye_ = true;
+    this->bye_reboot_ = line == "bye|reboot";
+    this->bye_ms_ = ms;
+    this->bye_time_ = t;
+    return true;
   }
 
   bool heartbeat(const std::string &line, uint32_t ms, time_t t) {
     if (line != "hb" && line.rfind("hb|", 0) != 0)
       return false;
+    if (this->bye_ && ms - this->bye_ms_ < TIMEOUT_MS)
+      return false;  // cron still runs for a while during a shutdown
+    this->bye_ = false;
     std::vector<std::string> f;
     size_t start = 0, bar;
     while ((bar = line.find('|', start)) != std::string::npos) {
@@ -79,8 +135,18 @@ class Status {
       return State::OFF;
     if (!this->hb_ever)
       return State::ON;
-    if (!this->hb_session_)
-      return ms - this->on_ms_ < TIMEOUT_MS ? State::STARTING : State::NO_RESPONSE;
+    if (this->bye_) {
+      if (ms - this->bye_ms_ >= TIMEOUT_MS)
+        return State::NO_RESPONSE;
+      return this->bye_reboot_ ? State::REBOOTING : State::SHUTTING_DOWN;
+    }
+    if (!this->hb_session_) {
+      if (ms - this->progress_ms_ >= TIMEOUT_MS)
+        return State::NO_RESPONSE;
+      if (!this->boot_seen_ || this->stage_ == Stage::NONE)
+        return State::STARTING;
+      return this->stage_ == Stage::BIOS ? State::BIOS : State::BOOTING;
+    }
     if (ms - this->hb_ms_ < TIMEOUT_MS)
       return State::ONLINE;
     return this->usb_linked ? State::NO_RESPONSE : State::USB_UNPLUGGED;
@@ -91,7 +157,11 @@ class Status {
       case State::OFF: return "OFF";
       case State::ON: return "ON";
       case State::STARTING: return "STARTING";
+      case State::BIOS: return "BIOS";
+      case State::BOOTING: return "BOOTING";
       case State::ONLINE: return "ONLINE";
+      case State::SHUTTING_DOWN: return "SHUTTING DOWN";
+      case State::REBOOTING: return "REBOOTING";
       case State::NO_RESPONSE: return "NO RESPONSE";
       default: return "USB UNPLUGGED";
     }
@@ -111,16 +181,26 @@ class Status {
         r.push_back({"Array", this->array(ms), this->array_ == "DISK FAILED"});
         break;
       case State::STARTING:
-        add_time_(r, "Power on", this->since_, now);
+      case State::BIOS:
+      case State::BOOTING:
+        this->add_start_(r, now);
         r.push_back({"No heartbeat yet", ""});
         break;
+      case State::SHUTTING_DOWN:
+      case State::REBOOTING:
+        add_time_(r, "Since", this->bye_time_, now);
+        break;
       case State::NO_RESPONSE:
-        if (this->hb_session_) {
+        if (this->bye_) {
+          add_time_(r, "Since", this->bye_time_, now);
+          r.push_back({"Stuck stopping", ""});
+        } else if (this->hb_session_) {
           r.push_back({"Last seen", clock_(this->hb_time_, now)});
           r.push_back({"Array", "unknown"});
         } else {
-          add_time_(r, "Power on", this->since_, now);
-          r.push_back({"No heartbeat yet", ""});
+          this->add_start_(r, now);
+          const bool known = this->boot_seen_ && this->stage_ != Stage::NONE;
+          r.push_back({!known ? "No heartbeat yet" : this->stage_ == Stage::BIOS ? "Stuck in BIOS" : "Stuck booting", ""});
         }
         break;
       case State::USB_UNPLUGGED:
@@ -129,6 +209,10 @@ class Status {
         break;
       case State::OFF:
         add_time_(r, "Off since", this->since_, now);
+        if (this->clean_stop_)
+          r.push_back({"Clean shutdown", ""});
+        else if (this->was_up_ && this->hb_ever)
+          r.push_back({"No shutdown seen", ""});
         break;
       case State::ON:
         break;
@@ -175,6 +259,27 @@ class Status {
   }
 
  protected:
+  enum class Stage { NONE, BIOS, OS };
+
+  void new_boot_(uint32_t ms, time_t t, Stage stage) {
+    this->since_ = t;
+    this->progress_ms_ = ms;
+    this->stage_ = stage;
+    this->hb_session_ = this->bye_ = this->reset_pending_ = this->mounted_ = false;
+  }
+  void restart_(uint32_t ms, time_t t) {
+    this->new_boot_(ms, t, Stage::NONE);
+    this->boot_seen_ = this->restarted_ = true;
+  }
+  void reach_(Stage stage, uint32_t ms) {
+    if (stage <= this->stage_)
+      return;
+    this->stage_ = stage;
+    this->progress_ms_ = ms;
+  }
+  void add_start_(std::vector<Row> &r, time_t now) const {
+    add_time_(r, this->restarted_ ? "Restarted" : "Power on", this->since_, now);
+  }
   static std::string clean_(const std::string &s, size_t max) {
     std::string o;
     for (char c : s)
@@ -201,8 +306,12 @@ class Status {
   }
 
   bool power_{false}, power_known_{false}, hb_session_{false};
-  uint32_t on_ms_{0}, hb_ms_{0};
-  time_t since_{0}, hb_time_{0};
+  bool boot_seen_{false}, restarted_{false};      // this boot was watched from its start / it began without a power-off
+  bool reset_pending_{false}, mounted_{false};
+  bool bye_{false}, bye_reboot_{false}, clean_stop_{false}, was_up_{false};
+  Stage stage_{Stage::NONE};
+  uint32_t progress_ms_{0}, hb_ms_{0}, reset_ms_{0}, bye_ms_{0};
+  time_t since_{0}, hb_time_{0}, reset_time_{0}, bye_time_{0};
   uint8_t fails_{0};
   std::string array_, temps_[3];
 };
