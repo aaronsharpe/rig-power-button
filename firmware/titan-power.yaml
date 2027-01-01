@@ -162,12 +162,9 @@ script:
                       if (at != std::string::npos)
                         ip = body.substr(at + 4, body.find('\n', at + 4) - at - 4);
                       const bool ok = response->status_code == 200 && !ip.empty();
-                      const auto now = id(clock_).now();
-                      titan::status.net_result(ok, ip, now.is_valid() ? now.timestamp : 0);
+                      titan::status.net_result(ok, ip);
                 on_error:
-                  - lambda: |-
-                      const auto now = id(clock_).now();
-                      titan::status.net_result(false, "", now.is_valid() ? now.timestamp : 0);
+                  - lambda: titan::status.net_result(false, "");
 
   # Frozen-titan recovery: force off, wait for the LED to go dark, pause, power on.
   - id: power_cycle
@@ -331,14 +328,15 @@ spi:
   mosi_pin: GPIO6
 
 font:
-  - { file: fonts/DejaVuSans-Bold.ttf, id: big_font, size: 32 }
-  - { file: fonts/DejaVuSans-Bold.ttf, id: mid_font, size: 22 }
-  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font, size: 15 }
-  - { file: fonts/DejaVuSans-Bold.ttf, id: head_font, size: 14 }
-  - file: fonts/DejaVuSans-Bold.ttf
-    id: small_font
-    size: 13
-    glyphs: "°ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .:-%/"
+  - { file: fonts/DejaVuSans-Bold.ttf, id: big_font, size: 34 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: alert_font, size: 24 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: temp_font, size: 20, glyphs: "°0123456789-" }
+  # Row text: the first one that fits is used.
+  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font, size: 18 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font_17, size: 17 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font_16, size: 16 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: row_font_14, size: 14 }
+  - { file: fonts/DejaVuSans-Bold.ttf, id: small_font, size: 13 }
 
 display:
   - platform: waveshare_epaper   # deprecated, removal 2027.5.0; replacement is epaper_spi
@@ -359,58 +357,55 @@ display:
         it.get_text_bounds(0, 0, t.c_str(), f, TextAlign::TOP_LEFT, &x, &y, &w, &h);
         return w;
       };
-      auto head = [&](int y, const char *t) {
-        it.filled_rectangle(0, y, 200, 18, COLOR_ON);
-        it.print(100, y + 9, id(head_font), COLOR_OFF, TextAlign::CENTER, t);
-      };
+      // y = baseline
       auto row = [&](int y, const titan::Row &r) {
         if (r.alert)
-          it.filled_rectangle(0, y - 9, 200, 18, COLOR_ON);
+          it.filled_rectangle(0, y - 17, 200, 22, COLOR_ON);
         const Color c = r.alert ? COLOR_OFF : COLOR_ON;
         if (r.right.empty()) {
-          it.print(100, y, id(row_font), c, TextAlign::CENTER, r.left.c_str());
+          it.print(100, y, id(row_font), c, TextAlign::BASELINE_CENTER, r.left.c_str());
           return;
         }
-        const int left = width(r.left, id(row_font));
-        auto *f = left + width(r.right, id(row_font)) > 186 ? id(small_font) : id(row_font);
-        it.print(3, y + 5, id(row_font), c, TextAlign::BASELINE_LEFT, r.left.c_str());
-        it.print(197, y + 5, f, c, TextAlign::BASELINE_RIGHT, r.right.c_str());
+        font::Font *f = nullptr;
+        for (font::Font *size : {id(row_font), id(row_font_17), id(row_font_16), id(row_font_14)}) {
+          f = size;
+          if (width(r.left, f) + width(r.right, f) <= 188)
+            break;
+        }
+        it.print(2, y, f, c, TextAlign::BASELINE_LEFT, r.left.c_str());
+        it.print(198, y, f, c, TextAlign::BASELINE_RIGHT, r.right.c_str());
       };
 
-      head(0, "TITAN");
+      it.filled_rectangle(0, 0, 200, 22, COLOR_ON);
+      it.print(100, 11, id(row_font), COLOR_OFF, TextAlign::CENTER, "TITAN");
+
       const auto state = s.state(ms);
-      const char *name = titan::Status::name(state);
-      const bool alert = state == titan::State::NO_RESPONSE;
-      if (alert)
-        it.filled_rectangle(4, 21, 192, 39, COLOR_ON);
-      if (state == titan::State::USB_UNPLUGGED) {
-        it.print(100, 31, id(mid_font), TextAlign::CENTER, "USB");
-        it.print(100, 51, id(mid_font), TextAlign::CENTER, "UNPLUGGED");
+      if (state == titan::State::NO_RESPONSE) {
+        it.filled_rectangle(0, 25, 200, 37, COLOR_ON);
+        it.print(100, 43, id(alert_font), COLOR_OFF, TextAlign::CENTER, titan::Status::name(state));
+      } else if (state == titan::State::USB_UNPLUGGED) {
+        it.print(100, 33, id(row_font), TextAlign::CENTER, "USB");
+        it.print(100, 53, id(row_font), TextAlign::CENTER, "UNPLUGGED");
       } else {
-        it.print(100, 40, alert ? id(mid_font) : id(big_font), alert ? COLOR_OFF : COLOR_ON, TextAlign::CENTER, name);
+        it.print(100, 43, id(big_font), TextAlign::CENTER, titan::Status::name(state));
       }
-      int y = 72;
+
+      int y = 82;
       for (const auto &r : s.titan_rows(ms, now)) {
         row(y, r);
-        y += 19;
+        y += 23;
       }
       const auto temps = s.temps(ms);
-      if (!temps.empty()) {
-        int w[3], total = 0;
-        for (int i = 0; i < 3; i++)
-          total += w[i] = width(temps[i], id(small_font));
-        const int gap = (194 - total) / 2;
-        int x = 3;
-        for (int i = 0; i < 3; i++) {
-          it.print(x, y + 5, id(small_font), TextAlign::BASELINE_LEFT, temps[i].c_str());
-          x += w[i] + gap;
-        }
+      static const char *const LABELS[] = {"Array", "Mutt", "SSD"};
+      for (size_t i = 0; i < temps.size(); i++) {
+        const int x = 33 + 67 * i;
+        it.print(x, 128, id(temp_font), TextAlign::BASELINE_CENTER, temps[i].c_str());
+        it.print(x, 143, id(small_font), TextAlign::BASELINE_CENTER, LABELS[i]);
       }
-      head(122, "POWER BOX");
-      y = 151;
-      for (const auto &r : s.box_rows(now)) {
+      y = 171;
+      for (const auto &r : s.box_rows()) {
         row(y, r);
-        y += 19;
+        y += 23;
       }
 
 text_sensor:

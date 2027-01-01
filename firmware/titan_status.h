@@ -27,7 +27,6 @@ class Status {
   bool wifi{false};
   std::string box_ip, public_ip;
   Net net{Net::UNKNOWN};
-  time_t net_down_since{0};
 
   // t = clock time, 0 if the clock isn't set yet
   void set_power(bool on, uint32_t ms, time_t t) {
@@ -61,21 +60,17 @@ class Status {
   }
 
   // Two failures in a row count as down, so one lost request doesn't flash the screen.
-  void net_result(bool ok, const std::string &ip, time_t t) {
+  void net_result(bool ok, const std::string &ip) {
     if (ok) {
       this->fails_ = 0;
       this->net = Net::OK;
       this->public_ip = clean_(ip, 39);
       return;
     }
-    if (this->fails_ == 0)
-      this->first_fail_ = t;
     if (this->fails_ < 2)
       this->fails_++;
-    if (this->fails_ >= 2 && this->net != Net::DOWN) {
+    if (this->fails_ >= 2)
       this->net = Net::DOWN;
-      this->net_down_since = this->first_fail_;
-    }
   }
   bool net_recheck() const { return this->fails_ == 1; }
 
@@ -141,26 +136,18 @@ class Status {
     return r;
   }
 
-  // Empty unless titan is online.
+  // Hottest array, mutt and SSD drive. Empty unless titan is online.
   std::vector<std::string> temps(uint32_t ms) const {
     if (this->state(ms) != State::ONLINE || this->temps_[0].empty())
       return {};
-    return {"Arr " + deg_(this->temps_[0]), "Mutt " + deg_(this->temps_[1]), "SSD " + deg_(this->temps_[2])};
+    return {deg_(this->temps_[0]), deg_(this->temps_[1]), deg_(this->temps_[2])};
   }
 
-  std::vector<Row> box_rows(time_t now) const {
+  std::vector<Row> box_rows() const {
     if (!this->wifi)
       return {{"NO WI-FI", "", true}};
-    std::vector<Row> r;
-    if (this->net == Net::DOWN) {
-      r.push_back({"Internet", "DOWN", true});
-      r.push_back({"Since", clock_(this->net_down_since, now)});
-    } else {
-      r.push_back({"Internet", this->net == Net::OK ? "OK" : "checking"});
-      r.push_back({"Public", this->public_ip.empty() ? "-" : this->public_ip});
-    }
-    r.push_back({"Box", this->box_ip.empty() ? "-" : this->box_ip});
-    return r;
+    std::string ip = this->net == Net::DOWN ? "OFFLINE" : this->public_ip.empty() ? "checking" : this->public_ip;
+    return {{"Public", ip}, {"Box", this->box_ip.empty() ? "-" : this->box_ip}};
   }
 
   // Changes here redraw right away. Digits in the array text are dropped, so "Parity 42%" isn't a change every minute.
@@ -182,7 +169,7 @@ class Status {
       k += '|' + r.left + r.right;
     for (auto &t : this->temps(ms))
       k += '|' + t;
-    for (auto &r : this->box_rows(now))
+    for (auto &r : this->box_rows())
       k += '|' + r.left + r.right;
     return k + '|' + format_(now, "%j");
   }
@@ -215,7 +202,7 @@ class Status {
 
   bool power_{false}, power_known_{false}, hb_session_{false};
   uint32_t on_ms_{0}, hb_ms_{0};
-  time_t since_{0}, hb_time_{0}, first_fail_{0};
+  time_t since_{0}, hb_time_{0};
   uint8_t fails_{0};
   std::string array_, temps_[3];
 };
