@@ -7,7 +7,7 @@ f=lambda s: ImageFont.truetype(F,s)
 def scr(state,rows,temps,net,alert=False):
     im=Image.new('1',(200,200),1); d=ImageDraw.Draw(im); d.fontmode='1'
     W=lambda t,s:d.textlength(t,font=f(s))
-    d.rectangle((0,0,199,21),fill=0); d.text((100,11),'TITAN',font=f(18),fill=1,anchor='mm')
+    d.rectangle((0,0,199,21),fill=0); d.text((100,11),'RIG',font=f(18),fill=1,anchor='mm')
     if alert: d.rectangle((0,25,199,61),fill=0)
     d.text((100,43),state,font=f(24 if alert else 34),fill=1 if alert else 0,anchor='mm')
     def row(y,r):

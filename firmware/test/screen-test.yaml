@@ -1,4 +1,4 @@
-# E-ink screen test for the titan power box. No Wi-Fi, no power-button pins: only the display.
+# E-ink screen test for the power box. No Wi-Fi, no power-button pins: only the display.
 # ESP32-S3 + Adafruit eInk Breakout Friend as a hat (VIN on the first 3V3).
 esphome:
   name: screen-test
@@ -48,7 +48,7 @@ display:
       n++;
       it.rectangle(0, 0, 200, 200);
       it.rectangle(4, 4, 192, 192);
-      it.print(100, 55, id(big), TextAlign::CENTER, "TITAN");
+      it.print(100, 55, id(big), TextAlign::CENTER, "RIG");
       it.print(100, 95, id(small), TextAlign::CENTER, "screen test");
       it.printf(100, 125, id(small), TextAlign::CENTER, "update %d", n);
       it.filled_rectangle(12, 155, 80, 30);

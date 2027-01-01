@@ -1,4 +1,4 @@
-// titan: PCI slot cover with a 3.5 mm TRS panel jack. ASA.
+// PCI slot cover with a 3.5 mm TRS panel jack. ASA.
 // Outline from the PCI Express CEM spec rev 4.0, figure 65 (same as the PCI bracket).
 // Axes: seen from inside the case, x = right, y = up toward the screw tab, z = into the case.
 //       y = 0 is the underside of the screw tab, z = 0 the outside face.

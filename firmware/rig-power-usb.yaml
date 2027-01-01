@@ -1,16 +1,19 @@
-# What runs on the box: titan-power.yaml plus a USB keyboard and a USB heartbeat on the native USB port.
+# What runs on the box: rig-power.yaml plus a USB keyboard and a USB heartbeat on the native USB port.
 # Same wiring; the USB cable is optional.
 # With this on, the native port is no longer a flash/log port: update over Wi-Fi,
 # or hold BOOT + tap RST. Logs move to the other USB-C port.
 # Heartbeat from the host, once a minute (array text, then hottest array / mutt / cache drive in C):
 # At the start of a clean stop: bye|shutdown or bye|reboot
-#   echo 'hb|OK|25|24|31' > /dev/serial/by-id/usb-titan_box_*
+#   echo 'hb|OK|25|24|31' > /dev/serial/by-id/usb-*_keyboard_heartbeat_*
+
+substitutions:
+  usb_name: rig_box       # USB manufacturer name the server sees
 
 packages:
-  base: !include titan-power.yaml
+  base: !include rig-power.yaml
 
 esphome:
-  build_path: build/titan-power-usb
+  build_path: build/rig-power-usb
   includes:
     - usb_log.h
 
@@ -22,8 +25,8 @@ logger:
   hardware_uart: UART0
 
 tinyusb:
-  usb_manufacturer_str: titan_box
-  usb_product_str: keyboard_heartbeat
+  usb_manufacturer_str: ${usb_name}
+  usb_product_str: keyboard_heartbeat   # the server scripts look for this name
 
 usb_cdc_acm:
   rx_buffer_size: 512   # at least the endpoint buffer, or receiving breaks
@@ -33,7 +36,7 @@ usb_kvm:
 
 text:
   - platform: template
-    name: "Type on titan"      # sent as typed, US layout, no Enter
+    name: "Type on ${rig}"     # sent as typed, US layout, no Enter
     web_server: { sorting_group_id: g_keys, sorting_weight: 1 }
     mode: text
     max_length: 128
@@ -59,14 +62,14 @@ text_sensor:
 binary_sensor:
   - platform: template
     name: "Heartbeat"          # a heartbeat line in the last 3 minutes
-    web_server: { sorting_group_id: g_titan, sorting_weight: 2 }
+    web_server: { sorting_group_id: g_rig, sorting_weight: 2 }
     lambda: return id(kvm).alive(180000);
 
 interval:
   - interval: 500ms
     then:
       - lambda: |-
-          auto &s = titan::status;
+          auto &s = rig::status;
           const auto clock = id(clock_).now();
           const time_t now = clock.is_valid() ? clock.timestamp : 0;
           s.usb_linked = id(kvm).linked();
@@ -76,11 +79,11 @@ interval:
             ESP_LOGI("usb", "%s", name);
             usb_log::add(name, now, millis());
             if (event == usb_kvm::UsbEvent::RESET)
-              s.usb_event(titan::Usb::RESET, millis(), now);
+              s.usb_event(rig::Usb::RESET, millis(), now);
             else if (event == usb_kvm::UsbEvent::MOUNTED)
-              s.usb_event(titan::Usb::MOUNTED, millis(), now);
+              s.usb_event(rig::Usb::MOUNTED, millis(), now);
             else if (event == usb_kvm::UsbEvent::SERIAL_SET_UP)
-              s.usb_event(titan::Usb::SERIAL_SET_UP, millis(), now);
+              s.usb_event(rig::Usb::SERIAL_SET_UP, millis(), now);
           }
           s.tick(millis());
           std::string line;

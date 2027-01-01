@@ -1,7 +1,7 @@
-// titan power box — rough JetKVM-style housing, e-ink on the front face.
+// rig power box — old, unused draft: rough JetKVM-style housing, e-ink on the front face.
 // Rough draft for discussion: every dimension marked MEASURE is a guess.
 // Axes: x = length (0 = front/screen face, L = rear/ports), y = width (centred), z = height (0 = bottom).
-// Render a part: openscad -D 'part="body"' -o body.stl titan_power_case.scad
+// Render a part: openscad -D 'part="body"' -o body.stl jetkvm_style_case.scad
 
 part = "assembly";   // assembly | exploded | body | lid
 
@@ -87,7 +87,7 @@ module body() {
         translate([L - wall - 1, 0, pcb_z + pcb_t + usb_z])
             rotate([0, 90, 0]) hull() for (s = [-1, 1])
                 translate([0, s*(usb_w - usb_h)/2, 0]) cylinder(d = usb_h, h = wall + 2);
-        // rear: cable slot for the 3 wires to the board inside titan
+        // rear: cable slot for the 3 wires to the board inside the rig
         translate([L - wall - 1, -5, wall + 3]) cube([wall + 2, 10, 4]);
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tells the power box that titan is alive. Run once a minute from cron on the Unraid server.
+# Tells the power box that the server is alive. Run once a minute from cron on the Unraid server.
 # Sends one line over USB:  hb|<array status>|<hottest array C>|<hottest mutt C>|<hottest cache C>
 # Reads only the files Unraid keeps in RAM, so it never wakes a drive.
 #   heartbeat.sh        send it
@@ -42,7 +42,7 @@ fi
 line="hb|$array|$(hottest '^(parity|disk)[0-9]*$')|$(hottest '^mutt[0-9]*$')|$(hottest '^cache[0-9]*$')"
 [[ $1 == -n ]] && { echo "$line"; exit; }
 
-for port in /dev/serial/by-id/usb-titan_box_*; do
+for port in /dev/serial/by-id/usb-*_keyboard_heartbeat_*; do
   [[ -c $port ]] || exit 1               # box not plugged in
   timeout 5 bash -c 'stty -F "$1" raw -echo && echo "$2" > "$1"' _ "$port" "$line" || exit 1
 done

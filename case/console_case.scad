@@ -1,4 +1,4 @@
-// titan power box, console style. Draft for discussion.
+// rig power box, console style. Draft for discussion.
 // 2.9" e-ink leans back under a hood; flat strip on its right with the LED fiber and the button.
 // Axes: x = width (0 = left), y = depth (0 = front, D = back), z = height (0 = bottom). Kept under 1U (43.66 mm).
 // Dimensions marked MEASURE are guesses until the parts are here.
@@ -96,7 +96,7 @@ module ghosts() {
         color("#e9e8e2") cube([act[0], act[1], 0.1]);
         k = act[0]/296;
         color("#111") translate([0, 0, 0.12]) scale([k, k, 1]) linear_extrude(0.05) {
-            translate([0, 106]) difference() { square([296, 22]); translate([5, 4]) offset(0.1) text("TITAN", size=13, font="DejaVu Sans:bold"); translate([291, 4]) text("23:41", size=13, font="DejaVu Sans:bold", halign="right"); }
+            translate([0, 106]) difference() { square([296, 22]); translate([5, 4]) offset(0.1) text("RIG", size=13, font="DejaVu Sans:bold"); translate([291, 4]) text("23:41", size=13, font="DejaVu Sans:bold", halign="right"); }
             translate([86, 64]) text("ONLINE", size=27, font="DejaVu Sans:bold", halign="center");
             translate([86, 40]) text("Array OK", size=14, font="DejaVu Sans:bold", halign="center");
             for (i = [0:2]) translate([186, 84 - 22*i]) { text(["Array","Mutt","SSD"][i], size=12, font="DejaVu Sans:bold"); translate([106, 0]) text(["31°","29°","34°"][i], size=14, font="DejaVu Sans:bold", halign="right"); }

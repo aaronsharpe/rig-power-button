@@ -1,8 +1,8 @@
-"""titan-power v3 — single-row right-angle headers on two opposite edges (option A).
+"""rig-power v3 — single-row right-angle headers on two opposite edges (option A).
 
 Former header:
 """
-"""titan-power v2 — smaller inside board, right-angle-header ready.
+"""rig-power v2 — smaller inside board, right-angle-header ready.
 
 Same circuit as v1 (build_pcb.py):
   J1 (1x3, LEFT edge, pins point left)  : 1 GPIO_A (GPIO4), 2 GND, 3 GPIO_B (GPIO5)
@@ -16,7 +16,7 @@ import pcbnew
 from pcbnew import FromMM, VECTOR2I
 
 FP = "/usr/share/kicad/footprints"
-OUT = "titan-power-v3.kicad_pcb"
+OUT = "rig-power-v3.kicad_pcb"
 TW = 0.5        # default track width
 TW_THIN = 0.3   # for squeezing between header pads
 
@@ -108,14 +108,14 @@ route("GND_ESP", B, ("U1", 2), (0.0, 5.08), ("U2", 3))
 route("GND_ESP", B, ("R2", 2), (0.0, 5.08))
 route("GND_ESP", B, ("J1", 2), (-3.0, 10.16), ("R2", 2))
 route("GPIO_B", B, ("J1", 1), (-12.7, 12.7), (-9.0, 16.51), ("U2", 4))
-# titan side: power switch
+# rig side: power switch
 route("PWR_SW+", B, ("U1", 4), ("J2", 1))
 route("PWR_SW+", F, ("U1", 4), (9.8, 0.0), (9.8, 5.08), (11.0, 5.08)); via("PWR_SW+", 11.0, 5.08)
 route("PWR_SW+", B, (11.0, 5.08), ("J2", 3))
 route("PWR_SW-", B, ("U1", 3), ("J2", 2))
 route("PWR_SW-", F, ("U1", 3), (8.6, 3.5), (8.6, 7.62), (11.0, 7.62)); via("PWR_SW-", 11.0, 7.62)
 route("PWR_SW-", B, (11.0, 7.62), ("J2", 4))
-# titan side: power LED
+# rig side: power LED
 route("PLED+", F, ("U2", 1), (9.0, 16.51), (9.0, 12.7), (11.0, 12.7)); via("PLED+", 11.0, 12.7)
 route("PLED+", B, (11.0, 12.7), ("J3", 1))
 route("CASE_LED+", B, ("U2", 2), (10.0, 13.97), (10.0, 17.78), ("J3", 3))
@@ -137,7 +137,7 @@ def rtext(s, x, y, size=0.8, layer=pcbnew.F_SilkS, bold=False):
     else:
         t.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_RIGHT)
     board.Add(t)
-text("titan-power v3", -6.0, 20.6, 0.9, bold=True)
+text("rig-power v3", -6.0, 20.6, 0.9, bold=True)
 text("U1", 3.81, 1.27, 0.9); text("U2", 3.81, 15.24, 0.9)
 text("1k", -6.81, -1.9, 0.8); text("10k", -6.81, 3.2, 0.8)
 text("ESP32", XL - 0.3, 5.3, 0.9, bold=True)

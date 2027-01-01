@@ -739,7 +739,7 @@
   (gr_text "U2" (at 3.81 15.24) (layer "F.SilkS") (tstamp 4ad17f12-5865-4393-ba3c-f1d9fd02c5d4)
     (effects (font (size 0.9 0.9) (thickness 0.135)))
   )
-  (gr_text "titan-power v3" (at -6 20.6) (layer "F.SilkS") (tstamp 4e9078e4-124d-4cd4-b386-e046808e8b40)
+  (gr_text "rig-power v3" (at -6 20.6) (layer "F.SilkS") (tstamp 4e9078e4-124d-4cd4-b386-e046808e8b40)
     (effects (font (size 0.9 0.9) (thickness 0.18)))
   )
   (gr_text "CASE -" (at 17.3 7.62) (layer "F.SilkS") (tstamp 519c5a0e-ffc8-4725-a7d2-264c211d8602)

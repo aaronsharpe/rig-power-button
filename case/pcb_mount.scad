@@ -1,4 +1,4 @@
-// titan: mount for the power-button board (titan-power-v3.kicad_pcb), inside the case.
+// Mount for the power-button board (rig-power-v3.kicad_pcb), inside the case.
 // ASA, prints flat as drawn. One M3 flat head goes in from the back, flush with the base; nut on top of the board.
 // Lips on the two long edges stop the board rotating. The two header edges stay open.
 // To fit: right edge under the two hooks, left edge down, then the nut.

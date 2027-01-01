@@ -1,6 +1,6 @@
-# titan-power-button
+# rig-power-button
 
-A small box that presses the power button of a home server (here "titan", an Unraid machine) when nobody is home. It is for a board with no IPMI: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
+A small box for power cycling a rig when nobody is there: a home server, a workstation, any PC with a front-panel power header. It is for boards with no IPMI: after a hard freeze, only the power button helps, and software on the frozen machine can't press it.
 
 - **Power:** short press, 6 s force off, or a full power cycle, from a local web page.
 - **Status:** an e-ink screen and an RGB LED show whether the server is on, alive and healthy, and whether the internet is up.
@@ -11,7 +11,7 @@ A small box that presses the power button of a home server (here "titan", an Unr
 
 *Mock-ups of the screen with made-up values.*
 
-**Status:** the button, the power sensing and the heartbeat work on the real server. The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft: `case/console_case.scad`, for a 2.9" screen ([picture](docs/console-case-draft.png), [screen layout](docs/screens-2.9in.png)). It replaces the older `titan_power_case.scad`.
+**Status:** the button, the power sensing and the heartbeat work on a real server (Unraid). The boot stages, force off, power cycle and BIOS typing are not tested on it yet. The box's own case is an unfinished draft: `case/console_case.scad`, for a 2.9" screen ([picture](docs/console-case-draft.png), [screen layout](docs/screens-2.9in.png)). It replaces the older `jetkvm_style_case.scad`.
 
 ## How it works
 
@@ -30,10 +30,10 @@ Two PC817 optocouplers sit between the ESP32 and the server. One presses the but
 
 | Folder | Contents |
 |---|---|
-| `firmware/` | ESPHome config, screen logic (`titan_status.h`) and the USB keyboard + serial component |
+| `firmware/` | ESPHome config, screen logic (`rig_status.h`) and the USB keyboard + serial component |
 | `pcb/` | opto board v3: KiCad file, Gerbers, and the script that generates it |
 | `case/` | OpenSCAD: board mount, PCI slot cover with the jack, and a draft of the box |
-| `titan/` | heartbeat and clean-stop scripts for the Unraid server |
+| `server/` | heartbeat and clean-stop scripts for the Unraid server |
 | `docs/` | images, and the script that draws the screen mock-ups |
 
 ## Parts
@@ -73,10 +73,19 @@ Made with ESPHome 2026.12.3.
 ```bash
 cd firmware
 cp secrets.yaml.example secrets.yaml     # then fill it in
-uvx --from 'esphome==2026.12.3' esphome run titan-power-usb.yaml
+uvx --from 'esphome==2026.12.3' esphome run rig-power-usb.yaml
 ```
 
-- `titan-power-usb.yaml` is the full version. `titan-power.yaml` is the same without USB.
+- `rig-power-usb.yaml` is the full version. `rig-power.yaml` is the same without USB.
+- **Name your rig** in a file of your own, `firmware/my-rig.yaml` (git ignores it), and run that one instead:
+
+  ```yaml
+  substitutions:
+    rig: atlas            # on the screen and the web page
+    name: atlas-power     # network name of the box
+  packages:
+    base: !include rig-power-usb.yaml
+  ```
 - After the first flash, the native USB port is the keyboard, so update over Wi-Fi: add `--device <box_ip>`.
 - The internet check asks `www.cloudflare.com/cdn-cgi/trace` every 5 minutes, which also returns the public IP shown on the screen.
 - Use it only on a trusted network or through a VPN. The web page has a login, but it is plain HTTP.
@@ -84,7 +93,7 @@ uvx --from 'esphome==2026.12.3' esphome run titan-power-usb.yaml
 The screen logic runs on a PC too:
 
 ```bash
-g++ -std=c++20 -Ifirmware firmware/test/titan_status_test.cpp -o /tmp/t && /tmp/t
+g++ -std=c++20 -Ifirmware firmware/test/rig_status_test.cpp -o /tmp/t && /tmp/t
 ```
 
 **Screen states**
@@ -107,13 +116,13 @@ The box only reports. It never resets the server by itself.
 
 ## Server
 
-`titan/heartbeat.sh` runs once a minute and sends the array status and the hottest drive of each pool. The pool names (`mutt`, `cache`) are specific to this server, so change them in the script and in `titan_status.h`.
+`server/heartbeat.sh` runs once a minute and sends the array status and the hottest drive of each pool. The pool names (`mutt`, `cache`) come from the server it was made for, so change them in the script and in `rig_status.h`.
 
 ```bash
 bash heartbeat.sh -n     # print the line without sending it
 ```
 
-`titan/stop.sh` announces a clean stop. Install it as `/boot/config/stop`, which Unraid runs at the start of every shutdown or reboot. If you already have that file, add to it instead.
+`server/stop.sh` announces a clean stop. Install it as `/boot/config/stop`, which Unraid runs at the start of every shutdown or reboot. If you already have that file, add to it instead.
 
 Settings worth checking:
 

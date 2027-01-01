@@ -4,7 +4,7 @@ import os
 HERE=os.path.dirname(os.path.abspath(__file__)); F=os.path.join(HERE,'../firmware/fonts/DejaVuSans-Bold.ttf'); f=lambda s: ImageFont.truetype(F,s)
 def scr(time,state,detail,temps,net='203.0.113.77',alert=False):
     im=Image.new('1',(296,128),1); d=ImageDraw.Draw(im); d.fontmode='1'; T=lambda p,t,s,a,c=0:d.text(p,t,font=f(s),fill=c,anchor=a)
-    d.rectangle((0,0,295,21),fill=0); T((6,11),'TITAN',17,'lm',1); T((290,11),time,15,'rm',1)
+    d.rectangle((0,0,295,21),fill=0); T((6,11),'RIG',17,'lm',1); T((290,11),time,15,'rm',1)
     w=176 if temps else 296; s=36
     while d.textlength(state,font=f(s))>w-12: s-=1
     if alert: d.rectangle((0,25,w-1 if temps else 295,65),fill=0)

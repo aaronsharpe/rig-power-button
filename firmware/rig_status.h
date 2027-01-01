@@ -1,6 +1,6 @@
 #pragma once
-// What the e-ink screen says about titan and the network. Plain C++ (no ESPHome), so it can be tested on a PC.
-// Lines from titan:
+// What the e-ink screen says about the rig and the network. Plain C++ (no ESPHome), so it can be tested on a PC.
+// Lines from the rig:
 //   hb|<array text>|<array C>|<mutt C>|<ssd C>   once a minute ("-" = unknown)
 //   bye|shutdown   or   bye|reboot               at the start of a clean stop
 // Boot stages come from the USB link: a BIOS sets up the keyboard, and only an operating system sets up the serial port.
@@ -11,7 +11,14 @@
 #include <string>
 #include <vector>
 
-namespace titan {
+namespace rig {
+
+inline std::string upper(std::string s) {
+  for (auto &c : s)
+    if (c >= 'a' && c <= 'z')
+      c -= 'a' - 'A';
+  return s;
+}
 
 enum class State {
   OFF, ON, STARTING, BIOS, BOOTING, ONLINE, SHUTTING_DOWN, REBOOTING, NO_RESPONSE, USB_UNPLUGGED
@@ -173,7 +180,7 @@ class Status {
     return this->array_.empty() || this->array_ == "-" ? "unknown" : this->array_;
   }
 
-  std::vector<Row> titan_rows(uint32_t ms, time_t now) const {
+  std::vector<Row> rig_rows(uint32_t ms, time_t now) const {
     std::vector<Row> r;
     switch (this->state(ms)) {
       case State::ONLINE:
@@ -220,7 +227,7 @@ class Status {
     return r;
   }
 
-  // Hottest array, mutt and SSD drive. Empty unless titan is online.
+  // Hottest array, mutt and SSD drive. Empty unless the rig is online.
   std::vector<std::string> temps(uint32_t ms) const {
     if (this->state(ms) != State::ONLINE || this->temps_[0].empty())
       return {};
@@ -249,7 +256,7 @@ class Status {
   // Everything on the screen plus the date, so an unchanged screen isn't redrawn but still gets one refresh a day.
   std::string full_key(uint32_t ms, time_t now) const {
     std::string k = this->urgent_key(ms);
-    for (auto &r : this->titan_rows(ms, now))
+    for (auto &r : this->rig_rows(ms, now))
       k += '|' + r.left + r.right;
     for (auto &t : this->temps(ms))
       k += '|' + t;
@@ -318,4 +325,4 @@ class Status {
 
 inline Status status;
 
-}  // namespace titan
+}  // namespace rig

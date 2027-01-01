@@ -5,3 +5,4 @@ __pycache__/
 *.kicad_prl
 *-backups/
 *.log
+my-rig.yaml
